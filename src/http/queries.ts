@@ -3,7 +3,7 @@ import {permissions} from '../business/directory.js';
 import type {Actor,State} from '../business/model.js';
 import {settlementPreview} from '../business/settlement.js';
 import {paymentView} from '../business/payments.js';
-import {agreementView,claimView,demandView,statementView,stationView,supplyView,traceLine} from '../report/accounts.js';
+import {agreementView,claimView,demandView,statementView,stationView,supplyView,traceLine,zoneList} from '../report/accounts.js';
 import {obligations} from '../report/obligations.js';
 import {audit} from '../report/integrity.js';
 import {intakeDesk} from '../report/intake-desk.js';
@@ -26,14 +26,15 @@ export function query(state:State,user:Actor,parts:string[],url:URL,history:Jour
       demands:demandView,
       claims:claimView,
       agreements:agreementView,
-      statements:statementView
+      statements:statementView,
+      zones:zoneList
     };
     if (Object.hasOwn(plain,kind)){
       queryKeys(url,[]);
       return plain[kind as keyof typeof plain](state,user,id);
     }
     if (kind==='stations'||kind==='obligations'||kind==='audit'||kind==='intake-desk'||kind==='settlement-preview'||kind==='cash-book'||kind==='supply-gap'){
-      queryKeys(url,['month']);
+      queryKeys(url,kind==='settlement-preview'?['month','zone']:['month']);
       const month=period(parameter(url,'month'));
       if (kind==='stations') return stationView(state,user,id,month);
       if (kind==='obligations') return obligations(state,user,id,month);
@@ -42,7 +43,7 @@ export function query(state:State,user:Actor,parts:string[],url:URL,history:Jour
       if (kind==='supply-gap') return supplyGap(state,user,id,month);
       if (kind==='cash-book') return cashBook(state,user,id,month);
       permissions(user,['finance','administrator'],id);
-      return settlementPreview(state,id,month);
+      return settlementPreview(state,id,ref(parameter(url,'zone'),'结算分区'),month);
     }
   }
   if (parts.length===3&&kind==='dispatch-board'){

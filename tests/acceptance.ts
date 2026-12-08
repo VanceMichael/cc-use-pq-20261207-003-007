@@ -7,7 +7,7 @@ import {once} from 'node:events';
 import {Journal} from '../src/journal/storage.js';
 import {service} from '../src/http/service.js';
 import {directory} from '../src/http/auth.js';
-import {agreement,batch,certificate,closeDate,firstDate,hold,intake,request,station,tokens} from './helpers.js';
+import {agreement,batch,certificate,closeDate,firstDate,hold,intake,request,station,tokens,zone} from './helpers.js';
 
 const dir=mkdtempSync(join(tmpdir(),'saf-acceptance-'));
 const file=join(dir,'office.sqlite');
@@ -67,7 +67,11 @@ try {
   const denied=await fetch(origin+'/v1/batches/lot');
   assert.equal(denied.status,401);
   await send('admin','add-station',station);
+  await send('admin','add-zone',zone);
   await send('admin','add-agreement',agreement);
+  const zones=await get('/v1/zones/east','finance');
+  assert.equal(zones.data.zones[0].id,'local');
+  assert.equal(zones.data.zones[0].timezone,'UTC');
   await send('recv','instruct-batch',batch());
   await send('recv','record-intake',intake());
   await send('recv','file-certificate',certificate());
@@ -76,7 +80,7 @@ try {
   assert.equal(pre.data.availableKg,0);
   await send('planner','reserve-allocation',hold,409);
   await send('review','check-certificate',{certificate:'cert-lot',outcome:'approve',note:'核对实际签收及证明'});
-  await send('recv','release-batch',{batch:'lot'});
+  await send('recv','release-batch',{batch:'lot',certificate:'cert-lot'});
   const claimed=await send('planner','reserve-allocation',hold,201,'repeatable');
   const same=await send('planner','reserve-allocation',hold,200,'repeatable');
   assert.equal(same.hash,claimed.hash);
@@ -87,8 +91,15 @@ try {
   assert.equal(claim.data.dueCents,39150);
   await get('/v1/claims/claim','air',403);
   register=closeDate;
-  const draft=await get('/v1/settlement-preview/east?month=2026-04','finance');
-  await send('finance','issue-statement',{id:'apr',station:'east',month:'2026-04',proof:draft.data.proof});
+  const draft=await get('/v1/settlement-preview/east?month=2026-04&zone=local','finance');
+  assert.equal(draft.data.zone,'local');
+  assert.equal(draft.data.run,1);
+  assert.equal(draft.data.locked,false);
+  await send('finance','issue-statement',{id:'apr',station:'east',zone:'local',month:'2026-04',proof:draft.data.proof});
+  const issued=await get('/v1/statements/apr','finance');
+  assert.equal(issued.data.statement.zone,'local');
+  assert.equal(issued.data.statement.month,'2026-04');
+  assert.equal(issued.data.statement.run,1);
   await get('/v1/statements/apr','buyer',404);
   await send('finance','dispatch-statement',{statement:'apr',reference:'MSG-1'});
   await send('buyer','receive-statement',{statement:'apr',code:'SIGN-1'});

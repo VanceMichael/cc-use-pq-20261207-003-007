@@ -9,7 +9,21 @@ export function supplyView(state:State,user:Actor,id:string){
   const entry=present(state.batches,id);
   permissions(user,['administrator','receiving','planner','reviewer','finance'],entry.batch.station);
   const balance=supplyBalance(state,id);
-  const checked=entry.certificate?present(state.certificates,entry.certificate):null;
+  const certificates=entry.certificates.map(certificate=>{
+    const current=present(state.certificates,certificate);
+    return {
+      source:current.source,
+      filedBy:current.filedBy,
+      check:current.check,
+      released:entry.releasedCertificates.includes(certificate)
+    };
+  });
+  const intakes=entry.intakes.map(row=>({
+    ...row.intake,
+    recordedBy:row.by,
+    status:row.consistent?'counted':row.confirmedBy?'confirmed':'pending-confirmation',
+    confirmedBy:row.confirmedBy
+  }));
   const assigned=[...state.allocations.values()].flatMap(hold=>{
     const matches=hold.allocation.items.filter(line=>line.batch===id);
     return matches.map(line=>({
@@ -23,12 +37,16 @@ export function supplyView(state:State,user:Actor,id:string){
   }).sort((a,b)=>ordered(a.allocation,b.allocation));
   return {
     batch:entry.batch,
-    intakes:entry.intakes,
-    certificate:checked,
-    release:balance.certificate?.id??null,
+    sharedZones:entry.sharedZones,
+    intakes,
+    certificates,
     balance:{
       acceptedKg:balance.acceptedKg,heldKg:balance.heldKg,releasedKg:balance.releasedKg,
-      reservedKg:balance.reservedKg,claimedKg:balance.claimedKg,freeKg:balance.freeKg
+      reservedKg:balance.reservedKg,claimedKg:balance.claimedKg,freeKg:balance.freeKg,
+      certificates:balance.certificates.map(row=>({
+        certificate:row.certificate.id,releasedKg:row.releasedKg,
+        reservedKg:row.reservedKg,claimedKg:row.claimedKg,freeKg:row.freeKg
+      }))
     },
     allocations:assigned
   };
@@ -46,7 +64,7 @@ export function demandView(state:State,user:Actor,id:string){
       state:entry.releasedNote?'released':entry.claim?'issued':'reserved',
       claim:entry.claim
     }));
-  return {demand,raisedBy,customer:agreement.customer,use:agreement.purpose,balance:demandBalance(state,id),allocations};
+  return {demand,raisedBy,customer:agreement.customer,zone:agreement.zone,use:agreement.purpose,balance:demandBalance(state,id),allocations};
 }
 
 export function agreementView(state:State,user:Actor,id:string){
@@ -94,6 +112,14 @@ export function claimView(state:State,user:Actor,id:string){
   };
 }
 
+export function zoneList(state:State,user:Actor,station:string){
+  permissions(user,['administrator','receiving','planner','reviewer','finance'],station);
+  stationOf(state,station);
+  const zones=[...state.zones.values()].filter(zone=>zone.station===station)
+    .sort((a,b)=>ordered(a.id,b.id));
+  return {station,zones};
+}
+
 export function stationView(state:State,user:Actor,station:string,month:string){
   permissions(user,['administrator','receiving','planner','reviewer','finance'],station);
   const directory=stationOf(state,station);
@@ -101,11 +127,25 @@ export function stationView(state:State,user:Actor,station:string,month:string){
   const balances=batches.map(entry=>supplyBalance(state,entry.batch.id));
   const demands=[...state.demands.values()].filter(entry=>entry.demand.station===station&&entry.demand.month===month);
   const claims=[...state.claims.values()].filter(claim=>claim.station===station&&claim.month===month);
-  const statement=[...state.statements.values()].find(entry=>entry.statement.station===station&&entry.statement.month===month);
+  const statements=[...state.statements.values()].filter(entry=>entry.statement.station===station&&entry.statement.month===month);
+  const zones=[...state.zones.values()].filter(zone=>zone.station===station)
+    .sort((a,b)=>ordered(a.id,b.id))
+    .map(zone=>{
+      const closed=statements.filter(entry=>entry.statement.zone===zone.id)
+        .sort((a,b)=>a.statement.run-b.statement.run);
+      return {
+        zone:zone.id,
+        name:zone.name,
+        timezone:zone.timezone,
+        open:closed.length===0,
+        statements:closed.map(entry=>entry.statement.id)
+      };
+    });
   return {
     station:directory.id,
     month,
-    open:!statement,
+    open:statements.length===0,
+    zones,
     areas:{
       intakeCount:sum(batches.map(({intakes})=>intakes.length),'签收数'),
       batches:batches.length,
@@ -117,7 +157,7 @@ export function stationView(state:State,user:Actor,station:string,month:string){
       requestedKg:sum(demands.map(x=>x.demand.kg),'需求量')
     },
     estimateCents:sum(claims.map(x=>x.dueCents),'已发预计费用'),
-    statement:statement?.statement.id??null
+    statements:statements.map(entry=>entry.statement.id).sort(ordered)
   };
 }
 
@@ -128,7 +168,8 @@ export function statementView(state:State,user:Actor,id:string){
     const own=statement.lines.filter(x=>x.customer===user.customer);
     requireValue(dispatch&&own.length,'statement-scope','找不到该客户已送达的账单',404);
     return {
-      id,station:statement.station,month:statement.month,currency:statement.currency,
+      id,station:statement.station,zone:statement.zone,month:statement.month,run:statement.run,
+      currency:statement.currency,
       lines:own,ownKg:sum(own.map(x=>x.kg),'客户量'),ownCents:sum(own.map(x=>x.dueCents),'客户金额'),
       receipt:entry.receipts.get(user.customer!)??null
     };

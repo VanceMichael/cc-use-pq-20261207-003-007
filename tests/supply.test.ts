@@ -11,7 +11,7 @@ test('计划、签收和证书分别守住三种数量口径',()=>{
     setup(db);
     db.write('recv','instruct-batch',batch());
     const empty=db.journal.read(state=>supplyBalance(state,'lot'));
-    assert.deepEqual(empty,{certificate:null,acceptedKg:0,heldKg:0,releasedKg:0,reservedKg:0,claimedKg:0,freeKg:0});
+    assert.deepEqual(empty,{certificates:[],acceptedKg:0,heldKg:0,releasedKg:0,reservedKg:0,claimedKg:0,freeKg:0});
     db.write('recv','record-intake',intake());
     const signed=db.journal.read(state=>supplyBalance(state,'lot'));
     assert.equal(signed.acceptedKg,750);
@@ -22,13 +22,13 @@ test('计划、签收和证书分别守住三种数量口径',()=>{
     assert.throws(()=>db.write('recv','record-intake',intake('lot',{id:'extra',ticket:'另票',acceptedKg:200,heldKg:0})),/累计超过/);
     assert.equal(db.journal.read((_state,version)=>version),before);
     db.write('recv','file-certificate',certificate());
-    assert.throws(()=>db.write('recv','release-batch',{batch:'lot'}),/经审核员/);
+    assert.throws(()=>db.write('recv','release-batch',{batch:'lot',certificate:'cert-lot'}),/经审核员/);
     db.write('review','check-certificate',{certificate:'cert-lot',outcome:'approve',note:'按磅单核对'});
-    db.write('recv','release-batch',{batch:'lot'});
+    db.write('recv','release-batch',{batch:'lot',certificate:'cert-lot'});
     const after=db.journal.read(state=>supplyBalance(state,'lot'));
     assert.equal(after.releasedKg,700);
     assert.equal(after.freeKg,700);
-    assert.equal(after.certificate?.evidence,'证明 lot');
+    assert.equal(after.certificates[0].certificate.evidence,'证明 lot');
     assert.equal(after.heldKg,120);
   } finally {db.journal.close();}
 });
@@ -49,7 +49,7 @@ test('跨站操作、重复外部流水及磅单不能写入',()=>{
     assert.throws(()=>db.write('recv','file-certificate',certificate('second',{serial:'serial-lot'})),/已经登记/);
     const details=db.journal.read(state=>intakeDesk(state,actors.recv,'east','2026-04'));
     assert.equal(details.stages['waiting-for-certificate'],1);
-    assert.equal(details.stages.released,1);
+    assert.equal(details.stages['partially-released'],1);
     assert.equal(details.figures.expectedKg,2000);
     assert.equal(details.figures.heldKg,240);
     assert.deepEqual(details.list.map(row=>row.source),['ext-lot','ext-second']);
@@ -64,11 +64,12 @@ test('复核拒绝不产生可分配权益，并保留签收线索',()=>{
     assert.throws(()=>db.write('recv','check-certificate',{certificate:'cert-lot',outcome:'approve',note:'自行审核'}),/角色/);
     db.write('review','check-certificate',{certificate:'cert-lot',outcome:'reject',note:'证明与本站登记材料不同'});
     assert.throws(()=>db.write('review','check-certificate',{certificate:'cert-lot',outcome:'approve',note:'再改'}),/已经复核/);
-    assert.throws(()=>db.write('recv','release-batch',{batch:'lot'}),/经审核员/);
-    assert.throws(()=>db.write('recv','record-intake',intake('lot',{id:'late',ticket:'二号',acceptedKg:0,heldKg:2})),/已冻结/);
+    assert.throws(()=>db.write('recv','release-batch',{batch:'lot',certificate:'cert-lot'}),/经审核员/);
+    db.write('recv','record-intake',intake('lot',{id:'late',ticket:'二号',acceptedKg:0,heldKg:2}));
+    assert.equal(db.journal.read(state=>supplyBalance(state,'lot')).heldKg,122);
     const managed=db.journal.read(state=>intakeDesk(state,actors.review,'east','2026-04'));
     assert.equal(managed.stages.rejected,1);
-    assert.equal(managed.list[0].certificate?.check?.note,'证明与本站登记材料不同');
+    assert.equal(managed.list[0].certificates[0].check?.note,'证明与本站登记材料不同');
     const trace=db.journal.read(state=>receivingTrace(state,actors.recv,'east','2026-04-01','2026-04-12','磅单 lot'));
     assert.equal(trace.count,1);
     assert.equal(trace.days[0].rows[0].verified,false);

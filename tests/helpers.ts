@@ -30,10 +30,17 @@ export const station={
   opened:'2026-01-01',
   currency:'CNY'
 };
+export const zone={
+  id:'local',
+  station:'east',
+  name:'本地货运分区',
+  timezone:'UTC'
+};
 export const agreement={
   id:'contract',
   customer:'cargo',
   station:'east',
+  zone:'local',
   validFrom:'2026-04-01',
   validThrough:'2026-06-30',
   pathways:['waste-oil'],
@@ -52,30 +59,34 @@ export const request={
 };
 export function setup(db:Office){
   db.write('admin','add-station',station);
+  db.write('admin','add-zone',zone);
   db.write('admin','add-agreement',agreement);
 }
 export function batch(id='lot',overrides={}){
-  return {id,station:'east',supplier:'vendor',supplierLot:'ext-'+id,pathway:'waste-oil',
+  return {id,station:'east',zone:'local',supplier:'vendor',supplierLot:'ext-'+id,pathway:'waste-oil',
     sourceRef:'采购单 '+id,expectedKg:1000,month:'2026-04',...overrides};
 }
-export function intake(batch='lot',overrides={}){
-  return {id:'int-'+batch,batch,day:'2026-04-12',acceptedKg:750,heldKg:120,ticket:'磅单 '+batch,...overrides};
+export function intake(batch='lot',overrides:Record<string,unknown>={}){
+  const merged:Record<string,unknown>={id:'int-'+batch,batch,day:'2026-04-12',acceptedKg:750,heldKg:120,
+    ticket:'磅单 '+batch,...overrides};
+  if (!Object.hasOwn(overrides,'moment')) merged.moment=merged.day+'T08:00:00.000Z';
+  return merged;
 }
 export function certificate(batch='lot',overrides={}){
   return {id:'cert-'+batch,batch,issuer:'cooperative',externalId:'approval-'+batch,serial:'serial-'+batch,
     acceptedKg:700,intensity:190,method:'demo-method',evidence:'证明 '+batch,...overrides};
 }
-export function incoming(db:Office,id='lot',settings:{batch?:object;intake?:object;certificate?:object}={}){
+export function incoming(db:Office,id='lot',settings:{batch?:object;intake?:Record<string,unknown>;certificate?:object}={}){
   db.write('recv','instruct-batch',batch(id,settings.batch));
   db.write('recv','record-intake',intake(id,settings.intake));
   db.write('recv','file-certificate',certificate(id,settings.certificate));
 }
-export function published(db:Office,id='lot',settings:{batch?:object;intake?:object;certificate?:object}={}){
+export function published(db:Office,id='lot',settings:{batch?:object;intake?:Record<string,unknown>;certificate?:object}={}){
   incoming(db,id,settings);
   db.write('review','check-certificate',{certificate:'cert-'+id,outcome:'approve',note:'对应合成磅单与证明'});
-  db.write('recv','release-batch',{batch:id});
+  db.write('recv','release-batch',{batch:id,certificate:'cert-'+id});
 }
-export const hold={id:'hold',demand:'need',items:[{batch:'lot',kg:450}]};
+export const hold={id:'hold',demand:'need',items:[{batch:'lot',certificate:'cert-lot',kg:450}]};
 export function reservation(db:Office){
   setup(db);
   published(db);

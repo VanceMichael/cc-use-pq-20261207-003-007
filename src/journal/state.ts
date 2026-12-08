@@ -1,9 +1,11 @@
 import {present,requireValue} from '../core/input.js';
+import {intakeDayConsistent} from '../business/supply.js';
 import type {Event,State} from '../business/model.js';
 
 export function empty():State{
   return {
     stations:new Map(),
+    zones:new Map(),
     agreements:new Map(),
     batches:new Map(),
     certificates:new Map(),
@@ -22,6 +24,10 @@ export function replay(state:State,event:Event,actor:string){
       state.stations.set(event.value.id,event.value);
       break;
     }
+    case 'zone-added': {
+      state.zones.set(event.value.id,event.value);
+      break;
+    }
     case 'agreement-added': {
       state.agreements.set(event.value.id,event.value);
       break;
@@ -30,18 +36,36 @@ export function replay(state:State,event:Event,actor:string){
       state.batches.set(event.value.id,{
         batch:event.value,
         intakes:[],
-        certificate:null,
-        releasedCertificate:null
+        certificates:[],
+        releasedCertificates:[],
+        sharedZones:[]
       });
       break;
     }
+    case 'batch-shared': {
+      present(state.batches,event.batch).sharedZones.push(event.zone);
+      break;
+    }
     case 'intake-recorded': {
-      present(state.batches,event.value.batch).intakes.push(event.value);
+      const entry=present(state.batches,event.value.batch);
+      entry.intakes.push({
+        intake:event.value,
+        by:actor,
+        consistent:intakeDayConsistent(state,entry.batch,event.value),
+        confirmedBy:null
+      });
+      break;
+    }
+    case 'intake-day-confirmed': {
+      const entry=present(state.batches,event.batch);
+      const row=entry.intakes.find(item=>item.intake.id===event.intake);
+      requireValue(row,'journal-event','日志包含不受支持的事件',500);
+      row.confirmedBy=actor;
       break;
     }
     case 'certificate-filed': {
       state.certificates.set(event.value.id,{source:event.value,filedBy:actor,check:null});
-      present(state.batches,event.value.batch).certificate=event.value.id;
+      present(state.batches,event.value.batch).certificates.push(event.value.id);
       break;
     }
     case 'certificate-checked': {
@@ -49,7 +73,7 @@ export function replay(state:State,event:Event,actor:string){
       break;
     }
     case 'batch-released': {
-      present(state.batches,event.batch).releasedCertificate=event.certificate;
+      present(state.batches,event.batch).releasedCertificates.push(event.certificate);
       break;
     }
     case 'demand-placed': {

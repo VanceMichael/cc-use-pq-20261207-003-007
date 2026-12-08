@@ -1,5 +1,6 @@
 import {absent,day,distinct,fields,integer,label,pattern,present,ref,requireValue,selected,vector} from '../core/input.js';
-import {pathways,roles,uses,type Actor,type Agreement,type Context,type Event,type Role,type State,type Station} from './model.js';
+import {timezone} from '../core/schedule.js';
+import {pathways,roles,uses,type Actor,type Agreement,type Context,type Event,type Role,type State,type Station,type Zone} from './model.js';
 
 export function actor(raw:unknown):Actor{
   const d=fields(raw,['id','role','station','customer']);
@@ -29,6 +30,12 @@ export function stationOf(state:State,id:string):Station{
   return present(state.stations,id);
 }
 
+export function zoneOf(state:State,id:string,station:string):Zone{
+  const zone=present(state.zones,id);
+  requireValue(zone.station===station,'zone-station','结算分区不属于该站点');
+  return zone;
+}
+
 export function addStation(state:State,{actor}:Context,raw:unknown):Event[]{
   permissions(actor,['administrator']);
   const d=fields(raw,['id','name','opened','currency']);
@@ -42,14 +49,29 @@ export function addStation(state:State,{actor}:Context,raw:unknown):Event[]{
   return [{type:'station-added',value:station}];
 }
 
+export function addZone(state:State,{actor}:Context,raw:unknown):Event[]{
+  permissions(actor,['administrator']);
+  const d=fields(raw,['id','station','name','timezone']);
+  const zone:Zone={
+    id:ref(d.id,'结算分区'),
+    station:ref(d.station,'站点'),
+    name:label(d.name,'分区名称'),
+    timezone:timezone(d.timezone)
+  };
+  stationOf(state,zone.station);
+  absent(state.zones,zone.id);
+  return [{type:'zone-added',value:zone}];
+}
+
 export function addAgreement(state:State,{actor}:Context,raw:unknown):Event[]{
   permissions(actor,['administrator']);
-  const d=fields(raw,['id','customer','station','validFrom','validThrough','pathways',
+  const d=fields(raw,['id','customer','station','zone','validFrom','validThrough','pathways',
     'purpose','maxKilograms','maxIntensity','centsPerKilogram']);
   const agreement:Agreement={
     id:ref(d.id,'协议'),
     customer:ref(d.customer,'客户'),
     station:ref(d.station,'站点'),
+    zone:ref(d.zone,'结算分区'),
     validFrom:day(d.validFrom),
     validThrough:day(d.validThrough),
     pathways:distinct(vector(d.pathways,1,pathways.length,x=>selected(x,pathways,'来源路线')),x=>x),
@@ -59,6 +81,7 @@ export function addAgreement(state:State,{actor}:Context,raw:unknown):Event[]{
     centsPerKilogram:integer(d.centsPerKilogram,0,1_000_000,'每千克费用分值')
   };
   const station=stationOf(state,agreement.station);
+  zoneOf(state,agreement.zone,agreement.station);
   absent(state.agreements,agreement.id);
   requireValue(agreement.validFrom>=station.opened&&agreement.validFrom<=agreement.validThrough,
     'agreement-date','协议期间不能早于开站或结束早于开始');
@@ -73,8 +96,8 @@ export function agreementFor(state:State,id:string,station:string,month:string){
   return entry;
 }
 
-export function ensureOpen(state:State,station:string,month:string){
+export function ensureOpen(state:State,station:string,zone:string,month:string){
   requireValue(![...state.statements.values()].some(entry=>
-    entry.statement.station===station&&entry.statement.month===month
-  ),'period-closed','该站点月份已出具账单',409);
+    entry.statement.station===station&&entry.statement.zone===zone&&entry.statement.month===month
+  ),'period-closed','该分区月份已出具账单',409);
 }

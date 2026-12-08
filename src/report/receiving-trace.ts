@@ -6,7 +6,7 @@ interface Daily {
   day:string;
   totalAccepted:number;
   totalHeld:number;
-  rows:Array<Intake&{supplier:string;lot:string;route:string;verified:boolean}>;
+  rows:Array<Intake&{supplier:string;lot:string;route:string;verified:boolean;status:string}>;
 }
 export function receivingTrace(state:State,user:Actor,station:string,from:string,through:string,ticket?:string){
   permissions(user,['administrator','reviewer','receiving','finance'],station);
@@ -14,7 +14,8 @@ export function receivingTrace(state:State,user:Actor,station:string,from:string
   const days=new Map<string,Daily>();
   for (const entry of state.batches.values()){
     if (entry.batch.station!==station) continue;
-    for (const intake of entry.intakes){
+    for (const row of entry.intakes){
+      const intake=row.intake;
       if (intake.day<from||intake.day>through||ticket&&ticket!==intake.ticket) continue;
       const current=days.get(intake.day)??{day:intake.day,totalAccepted:0,totalHeld:0,rows:[]};
       current.rows.push({
@@ -22,7 +23,8 @@ export function receivingTrace(state:State,user:Actor,station:string,from:string
         supplier:entry.batch.supplier,
         lot:entry.batch.supplierLot,
         route:entry.batch.pathway,
-        verified:entry.releasedCertificate!==null
+        verified:entry.releasedCertificates.length>0,
+        status:row.consistent?'counted':row.confirmedBy?'confirmed':'pending-confirmation'
       });
       current.totalAccepted=sum([current.totalAccepted,intake.acceptedKg],'当日累计签收');
       current.totalHeld=sum([current.totalHeld,intake.heldKg],'当日累计暂挂');

@@ -63,7 +63,7 @@ export function obligations(state:State,actor:Actor,station:string,rawMonth:unkn
     station,month,...count(lines),lines,
     sourceRoutes:[...routes.entries()].sort(([a],[b])=>ordered(a,b)).map(([pathway,totals])=>({pathway,...totals})),
     claims:[...state.claims.values()].filter(c=>c.month===month&&c.station===station).map(c=>({
-      id:c.id,agreement:c.agreement,kg:c.kg,purpose:present(state.agreements,c.agreement).purpose
+      id:c.id,agreement:c.agreement,zone:c.zone,kg:c.kg,purpose:present(state.agreements,c.agreement).purpose
     })).sort((a,b)=>ordered(a.id,b.id))
   };
 }

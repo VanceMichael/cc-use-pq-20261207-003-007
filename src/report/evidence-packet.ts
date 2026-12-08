@@ -21,7 +21,7 @@ function sourceCopy(state:State,batchId:string,certificateId:string):Copy{
   const entry=present(state.batches,batchId);
   const proof=present(state.certificates,certificateId);
   const balance=supplyBalance(state,batchId);
-  requireValue(balance.certificate?.id===certificateId&&proof.check?.outcome==='approve',
+  requireValue(balance.certificates.some(row=>row.certificate.id===certificateId)&&proof.check?.outcome==='approve',
     'evidence-mismatch','发放记录的签收证书无法核对',500);
   return {
     batch:entry.batch.id,
@@ -37,7 +37,7 @@ function sourceCopy(state:State,batchId:string,certificateId:string):Copy{
       heldKg:balance.heldKg,
       quantityOutsideCertificateKg:balance.acceptedKg-balance.releasedKg
     },
-    intakes:[...entry.intakes].sort((a,b)=>ordered(a.day,b.day)||ordered(a.id,b.id))
+    intakes:entry.intakes.map(row=>row.intake).sort((a,b)=>ordered(a.day,b.day)||ordered(a.id,b.id))
   };
 }
 
@@ -80,9 +80,8 @@ export function packet(state:State,actor:Actor,id:string){
   permissions(actor,['administrator','finance','reviewer'],statement.station);
   const seen=new Map<string,Copy>();
   const index=(batch:string,certificate:string)=>{
-    const original=seen.get(batch);
-    requireValue(!original||original.certificate.id===certificate,'batch-conflict','同批次收到两个有效版本',500);
-    if (!original) seen.set(batch,sourceCopy(state,batch,certificate));
+    const key=batch+'/'+certificate;
+    if (!seen.has(key)) seen.set(key,sourceCopy(state,batch,certificate));
   };
   const claims=statement.lines.map(line=>{
     const receipt=claimCopy(state,line.claim,index);
@@ -94,7 +93,7 @@ export function packet(state:State,actor:Actor,id:string){
     schema:1,
     statement,
     claims,
-    sourceBatches:[...seen.values()].sort((a,b)=>ordered(a.batch,b.batch))
+    sourceBatches:[...seen.values()].sort((a,b)=>ordered(a.batch,b.batch)||ordered(a.certificate.id,b.certificate.id))
   };
   return {document,fingerprint:digest(document)};
 }

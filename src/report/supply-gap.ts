@@ -1,11 +1,12 @@
 import type {Actor,Pathway,State} from '../business/model.js';
 import {permissions,stationOf} from '../business/directory.js';
 import {demandBalance} from '../business/claims.js';
-import {supplyBalance} from '../business/supply.js';
+import {countedIntakes,supplyBalance} from '../business/supply.js';
 import {ordered,present,sum} from '../core/input.js';
 
 interface Need {
   id:string;
+  zone:string;
   free:number;
   pathways:Pathway[];
   limit:number;
@@ -14,6 +15,9 @@ interface Need {
 }
 interface Source {
   id:string;
+  certificate:string;
+  zone:string;
+  shared:string[];
   pathway:Pathway;
   free:number;
   strength:number;
@@ -76,6 +80,7 @@ function cohorts(state:State,station:string,month:string){
     const properties=present(state.agreements,demand.agreement);
     needs.push({
       id:demand.id,
+      zone:properties.zone,
       free:amount,
       pathways:properties.pathways,
       limit:properties.maxIntensity,
@@ -87,20 +92,26 @@ function cohorts(state:State,station:string,month:string){
   for (const entry of state.batches.values()){
     if (entry.batch.station!==station||entry.batch.month!==month) continue;
     const balance=supplyBalance(state,entry.batch.id);
-    if (!balance.certificate||!balance.freeKg) continue;
-    sources.push({
-      id:entry.batch.id,
-      pathway:entry.batch.pathway,
-      free:balance.freeKg,
-      strength:balance.certificate.intensity,
-      services:entry.intakes.filter(r=>r.acceptedKg>0).map(r=>r.day)
-    });
+    for (const row of balance.certificates){
+      if (!row.freeKg) continue;
+      sources.push({
+        id:entry.batch.id,
+        certificate:row.certificate.id,
+        zone:entry.batch.zone,
+        shared:entry.sharedZones,
+        pathway:entry.batch.pathway,
+        free:row.freeKg,
+        strength:row.certificate.intensity,
+        services:countedIntakes(entry).filter(r=>r.acceptedKg>0).map(r=>r.day)
+      });
+    }
   }
-  return {needs:needs.sort((a,b)=>ordered(a.id,b.id)),sources:sources.sort((a,b)=>ordered(a.id,b.id))};
+  return {needs:needs.sort((a,b)=>ordered(a.id,b.id)),sources:sources.sort((a,b)=>ordered(a.id,b.id)||ordered(a.certificate,b.certificate))};
 }
 
 function usable(source:Source,need:Need){
-  return need.pathways.includes(source.pathway)&&need.limit>=source.strength&&
+  return (source.zone===need.zone||source.shared.includes(need.zone))&&
+    need.pathways.includes(source.pathway)&&need.limit>=source.strength&&
     source.services.every(date=>need.start<=date&&date<=need.through);
 }
 
@@ -109,13 +120,13 @@ function optimum(needs:Need[],sources:Source[]){
   const right=(j:number)=>sources.length+j+1;
   const sink=sources.length+needs.length+1;
   const graph=new Capacity(sink+1);
-  const edges:Array<{batch:string;demand:string;edge:Edge}>=[];
+  const edges:Array<{batch:string;certificate:string;demand:string;edge:Edge}>=[];
   for (const [i,source] of sources.entries()){
     graph.attach(0,left(i),source.free);
     for (const [j,need] of needs.entries()){
       if (!usable(source,need)) continue;
       const edge=graph.attach(left(i),right(j),Math.min(source.free,need.free));
-      edges.push({batch:source.id,demand:need.id,edge});
+      edges.push({batch:source.id,certificate:source.certificate,demand:need.id,edge});
     }
   }
   for (const [j,need] of needs.entries()){
@@ -126,7 +137,7 @@ function optimum(needs:Need[],sources:Source[]){
     coverage=sum([coverage,amount],'可覆盖的需求量');
   }
   const lines=edges.filter(({edge})=>edge.initial>edge.capacity)
-    .map(({batch,demand,edge})=>({batch,demand,kg:edge.initial-edge.capacity}));
+    .map(({batch,certificate,demand,edge})=>({batch,certificate,demand,kg:edge.initial-edge.capacity}));
   return {coverage,lines};
 }
 
@@ -134,16 +145,19 @@ export function supplyGap(state:State,actor:Actor,station:string,month:string){
   permissions(actor,['administrator','planner','finance'],station);
   stationOf(state,station);
   const {needs,sources}=cohorts(state,station,month);
-  const closed=[...state.statements.values()].some(s=>s.statement.station===station&&s.statement.month===month);
-  const {coverage,lines}=closed?{coverage:0,lines:[]}:optimum(needs,sources);
+  const lockedZones=[...new Set([...state.statements.values()]
+    .filter(s=>s.statement.station===station&&s.statement.month===month)
+    .map(s=>s.statement.zone))].sort(ordered);
+  const {coverage,lines}=optimum(needs,sources);
   const remaining=needs.map(need=>({
     demand:need.id,
+    zone:need.zone,
     free:need.free,
     uncovered:need.free-sum(lines.filter(row=>row.demand===need.id).map(row=>row.kg),'需求可覆盖量'),
     eligible:sources.filter(source=>usable(source,need)).map(source=>source.id)
   }));
   return {
-    station,month,closed,coverage,
+    station,month,lockedZones,coverage,
     requirements:sum(needs.map(need=>need.free),'待分配总量'),
     supply:sum(sources.map(source=>source.free),'候选余量'),
     plan:lines,remaining

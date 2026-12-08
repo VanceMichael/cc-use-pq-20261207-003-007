@@ -17,10 +17,17 @@ export interface Station {
   opened:string;
   currency:string;
 }
+export interface Zone {
+  id:string;
+  station:string;
+  name:string;
+  timezone:string;
+}
 export interface Agreement {
   id:string;
   customer:string;
   station:string;
+  zone:string;
   validFrom:string;
   validThrough:string;
   pathways:Pathway[];
@@ -31,6 +38,7 @@ export interface Agreement {
 }
 export interface Batch {
   station:string;
+  zone:string;
   id:string;
   supplier:string;
   supplierLot:string;
@@ -44,6 +52,7 @@ export interface Intake {
   batch:string;
   station:string;
   day:string;
+  moment:string;
   acceptedKg:number;
   heldKg:number;
   ticket:string;
@@ -94,6 +103,7 @@ export interface Claim {
   demand:string;
   agreement:string;
   station:string;
+  zone:string;
   customer:string;
   month:string;
   purpose:Use;
@@ -114,7 +124,9 @@ export interface StatementLine {
 export interface Statement {
   id:string;
   station:string;
+  zone:string;
   month:string;
+  run:number;
   issuedAt:string;
   by:string;
   currency:string;
@@ -154,9 +166,12 @@ export interface PaymentAdjustment {
 }
 export type Event=
  | {type:'station-added';value:Station}
+ | {type:'zone-added';value:Zone}
  | {type:'agreement-added';value:Agreement}
  | {type:'batch-instructed';value:Batch}
+ | {type:'batch-shared';batch:string;zone:string}
  | {type:'intake-recorded';value:Intake}
+ | {type:'intake-day-confirmed';intake:string;batch:string;note:string}
  | {type:'certificate-filed';value:Certificate}
  | {type:'certificate-checked';certificate:string;value:Check}
  | {type:'batch-released';batch:string;certificate:string}
@@ -170,11 +185,18 @@ export type Event=
  | {type:'payment-recorded';value:Payment}
  | {type:'payment-reversed';value:PaymentAdjustment};
 
+export interface IntakeEntry {
+  intake:Intake;
+  by:string;
+  consistent:boolean;
+  confirmedBy:string|null;
+}
 export interface BatchEntry {
   batch:Batch;
-  intakes:Intake[];
-  certificate:string|null;
-  releasedCertificate:string|null;
+  intakes:IntakeEntry[];
+  certificates:string[];
+  releasedCertificates:string[];
+  sharedZones:string[];
 }
 export interface CertificateEntry {
   source:Certificate;
@@ -194,6 +216,7 @@ export interface AllocationEntry {
 
 export interface State {
   stations:Map<string,Station>;
+  zones:Map<string,Zone>;
   agreements:Map<string,Agreement>;
   batches:Map<string,BatchEntry>;
   certificates:Map<string,CertificateEntry>;

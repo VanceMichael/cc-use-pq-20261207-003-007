@@ -1,5 +1,5 @@
-import {addAgreement,addStation} from './directory.js';
-import {checkCertificate,fileCertificate,instructBatch,recordIntake,releaseBatch} from './supply.js';
+import {addAgreement,addStation,addZone} from './directory.js';
+import {checkCertificate,confirmIntakeDay,fileCertificate,instructBatch,recordIntake,releaseBatch,shareBatch} from './supply.js';
 import {issueClaim,placeDemand,release,reserve} from './claims.js';
 import {dispatchStatement,issueStatement,receiveStatement} from './settlement.js';
 import {addPayment,reversePayment} from './payments.js';
@@ -7,9 +7,12 @@ import {fields,ref,requireValue} from '../core/input.js';
 
 export const commands={
   'add-station':addStation,
+  'add-zone':addZone,
   'add-agreement':addAgreement,
   'instruct-batch':instructBatch,
+  'share-batch':shareBatch,
   'record-intake':recordIntake,
+  'confirm-intake-day':confirmIntakeDay,
   'file-certificate':fileCertificate,
   'check-certificate':checkCertificate,
   'release-batch':releaseBatch,

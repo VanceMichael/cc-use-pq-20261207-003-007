@@ -27,7 +27,8 @@ export function audit(state:State,actor:Actor,station:string,month:string){
   for (const claim of claims){
     const agreement=state.agreements.get(claim.agreement);
     add(errors,'contract',claim.id,!agreement||agreement.customer!==claim.customer||
-      agreement.station!==station||agreement.purpose!==claim.purpose,'申领与冻结协议不同');
+      agreement.station!==station||agreement.purpose!==claim.purpose||agreement.zone!==claim.zone,
+      '申领与冻结协议不同');
     add(errors,'quantity',claim.id,claim.kg!==sum(claim.lines.map(l=>l.kg),'逐项权益量'),'发放合计不对应明细');
     add(errors,'quantity',claim.id,claim.dueCents!==claim.kg*claim.centsPerKilogram,'金额不对应冻结单价');
     for (const line of claim.lines){
@@ -65,7 +66,8 @@ export function audit(state:State,actor:Actor,station:string,month:string){
     const receipts=sum(position.map(p=>p.received),'账单已收');
     const outstanding=sum(position.map(p=>p.open),'账单剩余');
     add(errors,'receivable',id,entry.statement.totalCents!==charge||receipts+outstanding!==charge,'已收、未收与原账结算不平');
-    add(errors,'evidence',id,entry.statement.proof!==digest({station,month,lines:entry.statement.lines}),'冻结账单摘要不一致');
+    add(errors,'evidence',id,entry.statement.proof!==
+      digest({station,zone:entry.statement.zone,month,lines:entry.statement.lines}),'冻结账单摘要不一致');
   }
   return {
     station,month,balanced:!errors.length,

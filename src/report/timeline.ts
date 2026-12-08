@@ -61,7 +61,7 @@ function fromBatch(state:State,id:string){
   const chain=links();
   const entry=present(state.batches,id);
   chain.batch.add(id);
-  if (entry.certificate) chain.certificate.add(entry.certificate);
+  for (const certificate of entry.certificates) chain.certificate.add(certificate);
   for (const hold of state.allocations.values()){
     if (!hold.allocation.items.some(x=>x.batch===id)) continue;
     chain.allocation.add(hold.allocation.id);
@@ -102,7 +102,9 @@ function target(state:State,subject:Subject,id:string){
 function match(chain:Links,event:Event){
   switch (event.type){
     case 'batch-instructed': return chain.batch.has(event.value.id);
+    case 'batch-shared': return chain.batch.has(event.batch);
     case 'intake-recorded': return chain.batch.has(event.value.batch);
+    case 'intake-day-confirmed': return chain.batch.has(event.batch);
     case 'certificate-filed': return chain.certificate.has(event.value.id);
     case 'certificate-checked': return chain.certificate.has(event.certificate);
     case 'batch-released': return chain.batch.has(event.batch);

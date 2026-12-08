@@ -11,13 +11,13 @@ import {audit} from '../src/report/integrity.js';
 import {timeline} from '../src/report/timeline.js';
 
 function preview(db:ReturnType<typeof office>){
-  return db.journal.read(state=>settlementPreview(state,'east','2026-04'));
+  return db.journal.read(state=>settlementPreview(state,'east','local','2026-04'));
 }
 
 function billing(db:ReturnType<typeof office>){
   const current=preview(db);
   db.timezone(closeDate);
-  db.write('finance','issue-statement',{id:'apr',station:'east',month:'2026-04',proof:current.proof});
+  db.write('finance','issue-statement',{id:'apr',station:'east',zone:'local',month:'2026-04',proof:current.proof});
   return current;
 }
 function outgoing(db:ReturnType<typeof office>){
@@ -33,17 +33,17 @@ test('核对摘要过时和待办阻止关账，已出账明细锁定',()=>{
     assert.deepEqual(before.pending,['hold']);
     assert.equal(before.totalKg,0);
     issue(db);
-    assert.throws(()=>db.write('finance','issue-statement',{id:'apr',station:'east',month:'2026-04',proof:before.proof}),/结束后/);
+    assert.throws(()=>db.write('finance','issue-statement',{id:'apr',station:'east',zone:'local',month:'2026-04',proof:before.proof}),/结束后/);
     db.timezone(closeDate);
-    assert.throws(()=>db.write('finance','issue-statement',{id:'apr',station:'east',month:'2026-04',proof:before.proof}),/已变化/);
-    db.write('planner','reserve-allocation',{...hold,id:'unfinished',items:[{batch:'lot',kg:100}]});
+    assert.throws(()=>db.write('finance','issue-statement',{id:'apr',station:'east',zone:'local',month:'2026-04',proof:before.proof}),/已变化/);
+    db.write('planner','reserve-allocation',{...hold,id:'unfinished',items:[{batch:'lot',certificate:'cert-lot',kg:100}]});
     const pending=preview(db);
     assert.equal(pending.totalKg,450);
     assert.equal(pending.totalCents,39150);
-    assert.throws(()=>db.write('finance','issue-statement',{id:'apr',station:'east',month:'2026-04',proof:pending.proof}),/unfinished/);
+    assert.throws(()=>db.write('finance','issue-statement',{id:'apr',station:'east',zone:'local',month:'2026-04',proof:pending.proof}),/unfinished/);
     db.write('planner','release-allocation',{allocation:'unfinished',note:'不参与结算'});
     billing(db);
-    assert.throws(()=>db.write('planner','reserve-allocation',{...hold,id:'late'}),/已出具账单/);
+    assert.throws(()=>db.write('planner','reserve-allocation',{...hold,id:'late'}),/未分配量/);
     const old=db.journal.read(state=>statementView(state,actors.finance,'apr'));
     assert.ok('statement' in old);
     assert.equal(old.statement?.lines[0].claim,'claim');

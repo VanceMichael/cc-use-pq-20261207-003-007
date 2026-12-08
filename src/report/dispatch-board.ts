@@ -23,6 +23,7 @@ function customerRows(state:State,entry:StatementEntry,target:Phase|null){
     if (target!==null&&phase!==target) continue;
     rows.push({
       statement:entry.statement.id,
+      zone:entry.statement.zone,
       month:entry.statement.month,
       currency:entry.statement.currency,
       customer,
